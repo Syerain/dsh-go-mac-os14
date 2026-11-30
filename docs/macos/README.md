@@ -199,8 +199,8 @@ cd app && flutter run -d macos
 
 1. **官方 DSH 连接是实验性的**：依赖 `~/.dsh/.credentials.yaml` 的会话密钥；官方升级改了格式就会
    退回「未连上」，不会改官方数据。官方 App 退出后，本机官方 DSH 会显示未运行。
-2. **Mac 操控**：直接使用 Peekaboo（macOS 15+）；12–14 显示「未就绪」。设置、权限和工具策略见
-   `docs/macos/mac-control.md`。
+2. **Mac 操控**：直接使用 Peekaboo（macOS 14+：15+ 用 4.9.8，14 用 3.0.0-beta1 兼容包）；
+   12–13 显示「未就绪」。设置、权限、工具差异和升级方法见 `docs/macos/mac-control.md`。
 3. **应用内更新**：Mac 走 DMG；下载完成后打开安装包，由用户覆盖安装。
 4. **App Store**：当前关闭 App Sandbox（本机引擎要启动自带 Node、读写工作区）。上架需要
    迁移到 XPC 服务 + 沙盒，属于另一条分发路径。

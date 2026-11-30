@@ -83,7 +83,7 @@ xattr -dr com.apple.quarantine "/Applications/DSH Go Mac.app"
 | | |
 | :--- | :--- |
 | ✅ 可以日常用 | 本机引擎、官方直连、远程、通知审批、文件/PDF/语音、桌宠、手机连接、分享卡、应用内更新 |
-| ✅ macOS 15+ | Mac 操控（内置 Peekaboo，见 [说明](docs/macos/mac-control.md)） |
+| ✅ macOS 14+ | Mac 操控（内置 Peekaboo：macOS 15+ 用 4.9.8，macOS 14 用 3.0.0-beta1 兼容包，见 [说明](docs/macos/mac-control.md)） |
 | 🚧 还没做 | 签名/公证、Intel 构建 |
 | ❌ 不做 | Intel Mac、Windows |
 
@@ -92,7 +92,7 @@ xattr -dr com.apple.quarantine "/Applications/DSH Go Mac.app"
 
 **和官方客户端是什么关系？** 同一个引擎的另一个客户端。连官方时共用对话、模型和插件，不迁移数据。
 
-**为什么 App 约 290 MB，还要 750 MB？** App 自带 193 MB 压缩的 Node + DSH 运行时和 macOS 15+ 的 Peekaboo helper；首次用内置引擎才解包运行时。Mac 操控走内置引擎，官方模式不安装这组工具。
+**为什么 App 约 290 MB，还要 750 MB？** App 自带 193 MB 压缩的 Node + DSH 运行时和两版 Peekaboo helper（macOS 15+ 用 4.9.8，macOS 14 用 3.0.0-beta1 兼容包）；首次用内置引擎才解包运行时。Mac 操控走内置引擎，官方模式不安装这组工具。
 
 **SSH 主机保存失败？** 1.0.16 起远程密钥改用 0600 文件存储（ad-hoc 签名没有 Keychain entitlement），路径在 `~/Library/Application Support/io.github.billwgong.dshgomac/remote-secrets.json`。
 

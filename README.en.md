@@ -84,7 +84,7 @@ On first launch:
 | | |
 | :--- | :--- |
 | ✅ Daily-driver ready | Bundled engine, official attach, remote, notification approvals, files/PDF/speech, pet, phone link, share card, in-app updates |
-| ✅ macOS 15+ | Mac control (bundled Peekaboo, see [notes](docs/macos/mac-control.md)) |
+| ✅ macOS 14+ | Mac control (bundled Peekaboo: 4.9.8 on macOS 15+, the 3.0.0-beta1 compatibility build on macOS 14; see [notes](docs/macos/mac-control.md)) |
 | 🚧 Not yet | Signing/notarization |
 | ❌ Not planned | Intel Mac, Windows |
 
@@ -93,7 +93,7 @@ On first launch:
 
 **How is this related to the official client?** Another client for the same engine. When attached, chats, models and plugins are shared; no data migration.
 
-**Why about 290 MB, and another 750 MB?** The app ships a 193 MB compressed Node + DSH runtime and the macOS 15+ Peekaboo helper. The first bundled-engine run unpacks the runtime. Mac control runs through the bundled engine; official-only mode does not install its tools.
+**Why about 290 MB, and another 750 MB?** The app ships a 193 MB compressed Node + DSH runtime and two Peekaboo helpers (4.9.8 on macOS 15+, the 3.0.0-beta1 compatibility build on macOS 14). The first bundled-engine run unpacks the runtime. Mac control runs through the bundled engine; official-only mode does not install its tools.
 
 **Saving an SSH host fails?** Since 1.0.16, remote secrets use a 0600 file (ad-hoc signing has no Keychain entitlement) at `~/Library/Application Support/io.github.billwgong.dshgomac/remote-secrets.json`.
 

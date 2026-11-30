@@ -556,7 +556,10 @@ class MacRuntimeBridge implements RuntimeBridge {
     await etc.create(recursive: true);
     // overlay 里是绝对路径（bridge 在运行时的安装位置），所以每次启动前重写。
     final patch = File('${etc.path}/dsh-web.patch.yml');
-    await patch.writeAsString(macLaunchOverlay(runtimeDir.path, peekaboo: await peekabooHelperPath(runtimeDir)));
+    final helper = await peekabooHelperPath(runtimeDir);
+    await patch.writeAsString(
+      macLaunchOverlay(runtimeDir.path, peekaboo: helper, peekabooLegacy: helper != null && peekabooHelperIsLegacy()),
+    );
     final safe = File('${etc.path}/safe-mode.patch.yml');
     await safe.writeAsString(macSafeOverlay);
   }
@@ -1206,11 +1209,41 @@ List<String> expandMacLaunchArgs(
 
 /// Peekaboo's Mac control helper, when this Mac can run it and the person
 /// turned Mac control on. The file sits next to the runtime directory.
+///
+/// macOS 15+ runs the bundled 4.9.8 helper; macOS 14 runs the 3.0.0-beta1
+/// compatibility build. macOS 12–13 stay unsupported: even the compatibility
+/// build's binary declares `LC_BUILD_VERSION minos 14.0`.
+const int peekabooMinimumMajorVersion = 14;
+const int peekabooModernMajorVersion = 15;
+
+/// `Version 14.7.1 (Build 23H222)` → 14; unknown strings → 0.
+int macMajorVersion(String operatingSystemVersion) {
+  final match = RegExp(r'Version\s+(\d+)').firstMatch(operatingSystemVersion);
+  return int.tryParse(match?.group(1) ?? '') ?? 0;
+}
+
+bool peekabooSupportedForMajor(int major) => major >= peekabooMinimumMajorVersion;
+
+/// macOS 14 runs the compatibility build; macOS 15+ runs 4.9.8.
+bool peekabooLegacyForMajor(int major) => major < peekabooModernMajorVersion;
+
+/// 4.9.8's background-safe tool set.
+const String peekabooModernAllowTools =
+    'see,app,window,menu,click,type,set_value,action,scroll,press,verify_state,sleep';
+const String peekabooModernDenyTools =
+    'shell,browser,agent,dialog_click,dialog_input,capture,paste,clipboard';
+
+/// 3.0.0-beta1 exposes individual tools instead of 4.9.8's consolidated ones:
+/// there is no `set_value`/`action`/`press`/`verify_state`, and key presses are
+/// called `hotkey`. Everything outside this allow list stays hidden.
+const String peekabooLegacyAllowTools = 'see,app,window,menu,click,type,scroll,hotkey,sleep';
+const String peekabooLegacyDenyTools =
+    'shell,browser,agent,dialog,capture,clipboard,paste,analyze,image,list,permissions,dock,space,drag,move,swipe';
+
 Future<String?> peekabooHelperPath(Directory runtimeDir) async {
   if (!Platform.isMacOS) return null;
-  final major =
-      int.tryParse(RegExp(r'^Version\s+(\d+)').firstMatch(Platform.operatingSystemVersion)?.group(1) ?? '') ?? 0;
-  if (major < 15) return null;
+  final major = macMajorVersion(Platform.operatingSystemVersion);
+  if (!peekabooSupportedForMajor(major)) return null;
   final config = File('${runtimeDir.parent.path}/mac-peekaboo.json');
   if (!await config.exists()) return null;
   try {
@@ -1224,10 +1257,16 @@ Future<String?> peekabooHelperPath(Directory runtimeDir) async {
   return helper.path;
 }
 
+/// Whether this Mac runs the macOS 14 compatibility build.
+bool peekabooHelperIsLegacy() =>
+    Platform.isMacOS && peekabooLegacyForMajor(macMajorVersion(Platform.operatingSystemVersion));
+
 /// 正常启动的 overlay：插件安装走镜像 + 官方源，并加载 dsh-go-bridge。
-String macLaunchOverlay(String runtimeDir, {String? peekaboo}) {
+String macLaunchOverlay(String runtimeDir, {String? peekaboo, bool peekabooLegacy = false}) {
   final helper = peekaboo;
   final home = File(runtimeDir).parent.path;
+  final allowTools = peekabooLegacy ? peekabooLegacyAllowTools : peekabooModernAllowTools;
+  final denyTools = peekabooLegacy ? peekabooLegacyDenyTools : peekabooModernDenyTools;
   final extra = helper == null
       ? ''
       : '''
@@ -1237,10 +1276,10 @@ String macLaunchOverlay(String runtimeDir, {String? peekaboo}) {
         serverName: peekaboo
         transport: stdio
         command: '$helper'
-        args: [mcp]
+        args: [mcp, serve]
         env:
-          PEEKABOO_ALLOW_TOOLS: 'see,app,window,menu,click,type,set_value,action,scroll,press,verify_state,sleep'
-          PEEKABOO_DISABLE_TOOLS: 'shell,browser,agent,dialog_click,dialog_input,capture,paste,clipboard'
+          PEEKABOO_ALLOW_TOOLS: '$allowTools'
+          PEEKABOO_DISABLE_TOOLS: '$denyTools'
           PEEKABOO_AI_PROVIDERS: ''
           PEEKABOO_LOG_LEVEL: 'error'
           PEEKABOO_CONFIG_DIR: '$home/peekaboo/config'

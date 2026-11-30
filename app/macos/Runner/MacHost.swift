@@ -1,4 +1,6 @@
+import ApplicationServices
 import Cocoa
+import CoreGraphics
 import FlutterMacOS
 import QuartzCore
 
@@ -644,11 +646,45 @@ private final class MacMenuBarPanel: NSViewController {
 
 // MARK: - Mac control (Peekaboo)
 
-/// The Mac control settings page talks to Peekaboo, a macOS 15+ automation CLI.
+/// The Mac control settings page talks to Peekaboo, a Swift automation CLI.
 /// This bridge only owns configuration, helper extraction and permission
-/// reporting; the model-facing tools come from `peekaboo mcp`.
+/// reporting; the model-facing tools come from `peekaboo mcp serve`.
+///
+/// Two pinned builds ship inside the app so Mac control also works on macOS 14:
+/// Peekaboo 4.9.8 on macOS 15+ (full tool set, daemon, remote bridge) and the
+/// 3.0.0-beta1 compatibility build on macOS 14 — the last release whose CLI
+/// manifest declares `.macOS(.v14)`, so its binary loads on Sonoma.
 final class MacPeekaboo {
   static let shared = MacPeekaboo()
+
+  /// Which bundled Peekaboo build this Mac can run.
+  private enum HelperFlavor: String {
+    case modern
+    case legacy
+
+    static func forMajorVersion(_ major: Int) -> HelperFlavor {
+      major >= 15 ? .modern : .legacy
+    }
+
+    var resourceDirectory: String { self == .legacy ? "peekaboo-legacy" : "peekaboo" }
+
+    var files: [String] {
+      self == .legacy
+        ? ["peekaboo", "VERSION", "LICENSE"]
+        : ["peekaboo", "libswiftCompatibilitySpan.dylib", "VERSION", "LICENSE"]
+    }
+
+    /// 4.9.8 links the back-deployed Span compatibility dylib; 3.0.0-beta1 was
+    /// built for macOS 14 and carries no extra library.
+    var requiresSpanCompatibilityLibrary: Bool { self == .modern }
+
+    /// `peekaboo daemon` only exists in 4.9.8.
+    var supportsDaemon: Bool { self == .modern }
+
+    /// 4.9.8 exposes a separate "Event Synthesizing" TCC service; on macOS 14
+    /// synthetic events are covered by Accessibility.
+    var hasEventSynthesizingService: Bool { self == .modern }
+  }
 
   private let fm = FileManager.default
   private var channel: FlutterMethodChannel?
@@ -670,10 +706,15 @@ final class MacPeekaboo {
     return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
   }
 
+  private var systemMajorVersion: Int {
+    ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+  }
+
+  private var flavor: HelperFlavor { HelperFlavor.forMajorVersion(systemMajorVersion) }
+
+  /// Mac control needs macOS 14: 4.9.8 covers 15+, the compatibility build covers 14.
   private var supported: Bool {
-    ProcessInfo.processInfo.isOperatingSystemAtLeast(
-      OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0)
-    )
+    systemMajorVersion >= 14
   }
 
   private var enabled: Bool {
@@ -724,10 +765,13 @@ final class MacPeekaboo {
 
   private func payload() -> [String: Any] {
     let osSupported = supported
+    let flavor = self.flavor
     if !osSupported {
       return [
         "supported": false,
         "osVersion": osVersion,
+        "helperFlavor": NSNull(),
+        "eventSynthesizingSupported": false,
         "enabled": false,
         "helperReady": false,
         "helperVersion": NSNull(),
@@ -745,6 +789,8 @@ final class MacPeekaboo {
     return [
       "supported": true,
       "osVersion": osVersion,
+      "helperFlavor": flavor.rawValue,
+      "eventSynthesizingSupported": flavor.hasEventSynthesizingService,
       "enabled": enabled,
       "helperReady": helperFilesPresent,
       "helperVersion": helperVersion ?? NSNull(),
@@ -758,8 +804,10 @@ final class MacPeekaboo {
   }
 
   private var helperFilesPresent: Bool {
-    fm.isExecutableFile(atPath: helper.path) &&
-      fm.fileExists(atPath: helperDir.appendingPathComponent("libswiftCompatibilitySpan.dylib").path)
+    guard fm.isExecutableFile(atPath: helper.path) else { return false }
+    // Only 4.9.8 needs the back-deployed Span compatibility library.
+    return !flavor.requiresSpanCompatibilityLibrary
+      || fm.fileExists(atPath: helperDir.appendingPathComponent("libswiftCompatibilitySpan.dylib").path)
   }
 
   private var helperVersion: String? {
@@ -770,38 +818,47 @@ final class MacPeekaboo {
   }
 
   private func ensureHelper() throws {
-    guard supported else { throw NSError(domain: "dsh.mac.peekaboo", code: 1, userInfo: [NSLocalizedDescriptionKey: "需要 macOS 15 或更高版本"]) }
+    guard supported else { throw NSError(domain: "dsh.mac.peekaboo", code: 1, userInfo: [NSLocalizedDescriptionKey: "需要 macOS 14 或更高版本"]) }
+    let flavor = self.flavor
     try fm.createDirectory(at: helperDir, withIntermediateDirectories: true)
-    guard let source = assetURL() else {
-      throw NSError(domain: "dsh.mac.peekaboo", code: 2, userInfo: [NSLocalizedDescriptionKey: "安装包缺少 Peekaboo"])
+    guard let source = assetURL(for: flavor) else {
+      throw NSError(domain: "dsh.mac.peekaboo", code: 2, userInfo: [NSLocalizedDescriptionKey: "安装包缺少 Peekaboo（\(flavor.resourceDirectory)）"])
     }
-    for name in ["peekaboo", "libswiftCompatibilitySpan.dylib", "VERSION", "LICENSE"] {
+    for name in flavor.files {
       let from = source.appendingPathComponent(name)
       let to = helperDir.appendingPathComponent(name)
       guard fm.fileExists(atPath: from.path) else { continue }
       if fm.fileExists(atPath: to.path) {
-        // Copy only when the bundled file changed (an app update).
+        // Copy only when the bundled file changed (an app update or an OS upgrade
+        // that switches helper flavor).
         if let a = try? Data(contentsOf: from), let b = try? Data(contentsOf: to), a == b { continue }
         try? fm.removeItem(at: to)
       }
       try fm.copyItem(at: from, to: to)
     }
-    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
-    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperDir.appendingPathComponent("libswiftCompatibilitySpan.dylib").path)
+    var binaries = [helper]
+    if flavor.requiresSpanCompatibilityLibrary {
+      binaries.append(helperDir.appendingPathComponent("libswiftCompatibilitySpan.dylib"))
+    }
+    for binary in binaries {
+      try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+    }
     // The app may itself be quarantined; do not let that block the extracted helper.
-    for path in [helper.path, helperDir.appendingPathComponent("libswiftCompatibilitySpan.dylib").path] {
+    for binary in binaries {
       let xattr = Process()
       xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-      xattr.arguments = ["-d", "com.apple.quarantine", path]
+      xattr.arguments = ["-d", "com.apple.quarantine", binary.path]
       try? xattr.run()
       xattr.waitUntilExit()
     }
   }
 
-  private func assetURL() -> URL? {
+  private func assetURL(for flavor: HelperFlavor) -> URL? {
     let bases = [
-      Bundle.main.resourceURL?.appendingPathComponent("peekaboo", isDirectory: true),
-      Bundle.main.privateFrameworksURL?.appendingPathComponent("App.framework/Resources/flutter_assets/assets/peekaboo"),
+      Bundle.main.resourceURL?.appendingPathComponent(flavor.resourceDirectory, isDirectory: true),
+      Bundle.main.privateFrameworksURL?.appendingPathComponent(
+        "App.framework/Resources/flutter_assets/assets/\(flavor.resourceDirectory)"
+      ),
     ]
     return bases.compactMap { $0 }.first { fm.fileExists(atPath: $0.appendingPathComponent("peekaboo").path) }
   }
@@ -809,7 +866,9 @@ final class MacPeekaboo {
   private func environment() -> [String: String] {
     var env = ProcessInfo.processInfo.environment
     env["PEEKABOO_CONFIG_DIR"] = helperDir.appendingPathComponent("config").path
-    env["PEEKABOO_DAEMON_SOCKET"] = helperDir.appendingPathComponent("daemon.sock").path
+    if flavor.supportsDaemon {
+      env["PEEKABOO_DAEMON_SOCKET"] = helperDir.appendingPathComponent("daemon.sock").path
+    }
     env["PEEKABOO_AI_PROVIDERS"] = ""
     env["PEEKABOO_LOG_LEVEL"] = "error"
     return env
@@ -833,12 +892,25 @@ final class MacPeekaboo {
   }
 
   private func permissionStatus() -> [String: Bool] {
-    guard let raw = runHelper(["permissions", "status", "--json", "--no-remote"]),
+    // 4.9.8 knows remote permission hosts (`--no-remote`); 3.0.0-beta1 predates
+    // them, so asking with that flag would fail before printing any JSON.
+    let raw = flavor.hasEventSynthesizingService
+      ? runHelper(["permissions", "status", "--json", "--no-remote"])
+      : runHelper(["permissions", "status", "--json"])
+    guard let raw,
           let data = raw.data(using: .utf8),
           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let body = object["data"] as? [String: Any],
-          let rows = body["permissions"] as? [[String: Any]]
+          let body = object["data"]
     else { return [:] }
+    // 4.9.8: {"data": {"permissions": [...]}}; 3.0.0-beta1: {"data": [...]}.
+    let rows: [[String: Any]]
+    if let list = body as? [[String: Any]] {
+      rows = list
+    } else if let dict = body as? [String: Any], let list = dict["permissions"] as? [[String: Any]] {
+      rows = list
+    } else {
+      return [:]
+    }
     var out: [String: Bool] = [:]
     for row in rows {
       guard let name = row["name"] as? String else { continue }
@@ -867,36 +939,67 @@ final class MacPeekaboo {
   private func requestPermission(_ kind: String) -> Bool {
     guard supported else { return false }
     do { try ensureHelper() } catch { return false }
+    let flavor = self.flavor
     let mapped: String
     let url: String
     switch kind {
     case "accessibility":
       mapped = "accessibility"
       url = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-    case "eventSynthesizing":
+    case "eventSynthesizing" where flavor.hasEventSynthesizingService:
       mapped = "event-synthesizing"
       url = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    case "eventSynthesizing":
+      // macOS 14 has no separate Event Synthesizing service: synthetic CGEvents
+      // are covered by Accessibility there, which is also what the page links to.
+      _ = requestAccessibilityPrompt()
+      openPrivacyPane(accessibility: true)
+      return true
     default:
       mapped = "screen-recording"
       url = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
     }
-    _ = runHelper(["permissions", "request", mapped, "--no-remote"], timeout: 20)
+    if flavor.hasEventSynthesizingService {
+      _ = runHelper(["permissions", "request", mapped, "--no-remote"], timeout: 20)
+    } else {
+      // 3.0.0-beta1 has no `permissions request` subcommand, so ask TCC from the
+      // app itself. The helper runs as our child, so macOS records the grant under
+      // DSH Go Mac (dsh_go) just like the helper-driven prompt would.
+      switch mapped {
+      case "accessibility": _ = requestAccessibilityPrompt()
+      default: requestScreenRecordingPrompt()
+      }
+    }
     if let link = URL(string: url) { NSWorkspace.shared.open(link) }
     return true
   }
 
-  private func openSettings(_ kind: String) {
-    let url: String
-    switch kind {
-    case "accessibility", "eventSynthesizing":
-      url = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-    default:
-      url = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-    }
+  /// Asks TCC to show the Accessibility prompt for the responsible app.
+  @discardableResult
+  private func requestAccessibilityPrompt() -> Bool {
+    let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+    return AXIsProcessTrustedWithOptions(options)
+  }
+
+  /// Asks TCC to show the Screen Recording prompt without capturing anything.
+  private func requestScreenRecordingPrompt() {
+    _ = CGRequestScreenCaptureAccess()
+  }
+
+  private func openPrivacyPane(accessibility: Bool) {
+    let url = accessibility
+      ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+      : "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
     if let link = URL(string: url) { NSWorkspace.shared.open(link) }
   }
 
+  private func openSettings(_ kind: String) {
+    openPrivacyPane(accessibility: kind == "accessibility" || kind == "eventSynthesizing")
+  }
+
   private func stopDaemon() {
+    // 3.0.0-beta1 has no daemon; the MCP server dies with the engine anyway.
+    guard flavor.supportsDaemon else { return }
     _ = runHelper(["daemon", "stop"], timeout: 8)
   }
 }

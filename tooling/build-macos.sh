@@ -73,20 +73,44 @@ cd "$APP"
 out="$APP/build/macos/Build/Products/$(tr '[:lower:]' '[:upper:]' <<<"${mode:0:1}")${mode:1}/dsh_go.app"
 [[ -d "$out" ]] || die "构建完成但没找到 $out"
 
-# Peekaboo 是 macOS 15+ 的原生 helper，作为 App 资源分发，不进入 Flutter 资源
-# （否则 Android APK 也会多背 35 MB）。App 启动时再复制到 Application Support。
+# Peekaboo 是原生 helper，作为 App 资源分发，不进入 Flutter 资源
+# （否则 Android APK 也会多背几十 MB）。App 启动时按 macOS 版本把对应的一份
+# 复制到 Application Support：macOS 15+ 用 4.9.8，macOS 14 用 3.0.0-beta1
+# 兼容包（最后一个声明 .macOS(.v14) 的版本）。
 peekaboo_src="$APP/macos/Resources/peekaboo"
-peekaboo_dst="$out/Contents/Resources/peekaboo"
-if [[ ! -x "$peekaboo_src/peekaboo" ]]; then
+peekaboo_legacy_src="$APP/macos/Resources/peekaboo-legacy"
+if [[ ! -x "$peekaboo_src/peekaboo" || ! -x "$peekaboo_legacy_src/peekaboo" ]]; then
   bash "$ROOT/tooling/fetch-peekaboo.sh"
 fi
-[[ -x "$peekaboo_src/peekaboo" ]] || die "缺少 Peekaboo helper：$peekaboo_src"
-rm -rf "$peekaboo_dst"
-cp -R "$peekaboo_src" "$peekaboo_dst"
-chmod +x "$peekaboo_dst/peekaboo"
-for f in peekaboo libswiftCompatibilitySpan.dylib VERSION LICENSE; do
-  [[ -f "$peekaboo_dst/$f" ]] || die "Peekaboo 资源不完整：缺少 $f"
-done
+
+# LC_BUILD_VERSION 的 minos 是 dyld 的硬门槛：4.9.8 必须 15.x，兼容包必须 14.x。
+# 打包时兜底检查，避免把只在更高系统上能加载的 binary 装进 App。
+check_minos() {
+  local binary="$1" want="$2" label="$3"
+  command -v vtool >/dev/null 2>&1 || return 0
+  local got
+  got="$(vtool -show-build "$binary" 2>/dev/null | awk '/minos/ {print $2; exit}')"
+  [[ -n "$got" ]] || die "$label: 读不到 LC_BUILD_VERSION"
+  [[ "${got%%.*}" == "$want" ]] || die "$label: minos $got，期望 $want.x"
+  echo "  $label minos $got"
+}
+
+install_peekaboo() {
+  local src="$1" dst="$2" major="$3" files="$4" label="$5" f
+  [[ -x "$src/peekaboo" ]] || die "缺少 Peekaboo helper：$src"
+  rm -rf "$dst"
+  cp -R "$src" "$dst"
+  chmod +x "$dst/peekaboo"
+  for f in ${files//,/ }; do
+    [[ -f "$dst/$f" ]] || die "Peekaboo 资源不完整：缺少 $f（$dst）"
+  done
+  check_minos "$dst/peekaboo" "$major" "$label"
+}
+
+install_peekaboo "$peekaboo_src" "$out/Contents/Resources/peekaboo" 15 \
+  "peekaboo,libswiftCompatibilitySpan.dylib,VERSION,LICENSE" "Peekaboo 4.9.8"
+install_peekaboo "$peekaboo_legacy_src" "$out/Contents/Resources/peekaboo-legacy" 14 \
+  "peekaboo,VERSION,LICENSE" "Peekaboo 3.0.0-beta1"
 
 # 运行时要完整：tar 和 manifest 必须都在 App 里，否则装上后「安装运行环境」会失败。
 runtime_assets="$out/Contents/Frameworks/App.framework/Resources/flutter_assets/assets/runtime-macos"

@@ -98,7 +98,9 @@ Copyright (c) 2026 DeepSeek
 
 $_mitTerms''';
 
-/// Peekaboo's macOS automation CLI, bundled as a macOS 15+ helper.
+/// Peekaboo's macOS automation CLI, bundled as two helpers: 4.9.8 for macOS 15+
+/// and the 3.0.0-beta1 compatibility build for macOS 14. Both are MIT with the
+/// same copyright line, so one entry covers them.
 const _peekabooMit = '''
 MIT License
 

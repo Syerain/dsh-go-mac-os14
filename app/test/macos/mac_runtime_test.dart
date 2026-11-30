@@ -63,6 +63,33 @@ void main() {
     expect(peekaboo, contains('mcp-peekaboo'));
     expect(peekaboo, contains("command: '/P/peekaboo'"));
     expect(peekaboo, contains('PEEKABOO_ALLOW_TOOLS'));
+    // 4.9.8 accepts both `mcp` and `mcp serve`; the compatibility build needs `serve`.
+    expect(peekaboo, contains('args: [mcp, serve]'));
+  });
+
+  test('overlay 按 macOS 版本选择 Peekaboo 工具集', () {
+    final modern = macLaunchOverlay('/R', peekaboo: '/P/peekaboo');
+    expect(modern, contains('verify_state'));
+    expect(modern, isNot(contains('hotkey')));
+
+    final legacy = macLaunchOverlay('/R', peekaboo: '/P/peekaboo', peekabooLegacy: true);
+    expect(legacy, contains("command: '/P/peekaboo'"));
+    expect(legacy, contains('args: [mcp, serve]'));
+    expect(legacy, contains('hotkey'));
+    expect(legacy, isNot(contains('verify_state')));
+    expect(legacy, isNot(contains('set_value')));
+  });
+
+  test('macOS 版本门：14 起支持，14 走兼容包', () {
+    expect(macMajorVersion('Version 14.7.1 (Build 23H222)'), 14);
+    expect(macMajorVersion('Version 15.0 (Build 24A335)'), 15);
+    expect(macMajorVersion('Version 26.1'), 26);
+    expect(macMajorVersion('not a version'), 0);
+    expect(peekabooSupportedForMajor(13), isFalse);
+    expect(peekabooSupportedForMajor(14), isTrue);
+    expect(peekabooSupportedForMajor(15), isTrue);
+    expect(peekabooLegacyForMajor(14), isTrue);
+    expect(peekabooLegacyForMajor(15), isFalse);
   });
 
   test('Peekaboo helper is only injected when enabled and executable', () async {

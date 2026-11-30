@@ -11,8 +11,9 @@ import '../ui/shell/page_frame.dart';
 import '../ui/theme/app_icons.dart';
 import 'mac_peekaboo.dart';
 
-/// Settings → Mac 操控. Peekaboo only runs on macOS 15+; older systems keep
-/// the existing “未就绪” state and never start the helper.
+/// Settings → Mac 操控. Mac control needs macOS 14: 15+ runs Peekaboo 4.9.8,
+/// 14 runs the bundled 3.0.0-beta1 compatibility build; 12–13 keep the existing
+/// “未就绪” state and never start the helper.
 class MacPeekabooPage extends ConsumerStatefulWidget {
   const MacPeekabooPage({super.key});
 
@@ -102,7 +103,7 @@ class _MacPeekabooPageState extends ConsumerState<MacPeekabooPage> with WidgetsB
     final official = ref.watch(localRuntimeProvider.select((s) => s.status.official));
     return AppPage.list(
       title: l10n.phoneControlTitle,
-      subtitle: Text(english ? 'Powered by Peekaboo · macOS 15+' : '由 Peekaboo 提供 · macOS 15+'),
+      subtitle: Text(english ? 'Powered by Peekaboo · macOS 14+' : '由 Peekaboo 提供 · macOS 14+'),
       children: [
         if (_loading)
           const ListPageCard(children: [ListPageRow(title: '…')])
@@ -113,8 +114,8 @@ class _MacPeekabooPageState extends ConsumerState<MacPeekabooPage> with WidgetsB
                 icon: AppIcons.phoneControl,
                 title: l10n.phoneControlModuleNotReady,
                 subtitle: english
-                    ? 'Mac control needs macOS 15. This Mac is running macOS ${status?.osVersion ?? '?'}.'
-                    : 'Mac 操控需要 macOS 15，这台 Mac 是 ${status?.osVersion ?? '?'}。',
+                    ? 'Mac control needs macOS 14. This Mac is running macOS ${status?.osVersion ?? '?'}.'
+                    : 'Mac 操控需要 macOS 14，这台 Mac 是 ${status?.osVersion ?? '?'}。',
               ),
             ],
           )
@@ -153,6 +154,19 @@ class _MacPeekabooPageState extends ConsumerState<MacPeekabooPage> with WidgetsB
             ],
           ),
           const SizedBox(height: 16),
+          if (status.legacy)
+            ListPageCard(
+              children: [
+                ListPageRow(
+                  icon: AppIcons.info,
+                  title: english ? 'macOS 14 compatibility build' : 'macOS 14 兼容包',
+                  subtitle: english
+                      ? 'Mac control runs on Peekaboo 3.0.0-beta1 here: background capture, accessibility, click, type, scroll, window, menu, hotkey and sleep. The newer 4.9.8-only tools are unavailable.'
+                      : '这里的 Mac 操控使用 Peekaboo 3.0.0-beta1 兼容包：后台截图、辅助功能、点击、输入、滚动、窗口、菜单、快捷键和等待；4.9.8 独有的新工具不可用。',
+                ),
+              ],
+            ),
+          if (status.legacy) const SizedBox(height: 16),
           ListPageCard(
             title: english ? 'Permissions' : '权限',
             children: [
@@ -168,12 +182,13 @@ class _MacPeekabooPageState extends ConsumerState<MacPeekabooPage> with WidgetsB
                 granted: status.accessibility,
                 kind: 'accessibility',
               ),
-              _permissionRow(
-                icon: AppIcons.permissions,
-                title: english ? 'Event Synthesizing' : '事件合成',
-                granted: status.eventSynthesizing,
-                kind: 'eventSynthesizing',
-              ),
+              if (status.eventSynthesizingSupported)
+                _permissionRow(
+                  icon: AppIcons.permissions,
+                  title: english ? 'Event Synthesizing' : '事件合成',
+                  granted: status.eventSynthesizing,
+                  kind: 'eventSynthesizing',
+                ),
             ],
           ),
           const SizedBox(height: 16),

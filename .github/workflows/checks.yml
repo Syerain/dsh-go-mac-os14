@@ -55,3 +55,16 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
+      # Mac control ships two Peekaboo builds: 4.9.8 for macOS 15+ and the
+      # 3.0.0-beta1 compatibility build for macOS 14. LC_BUILD_VERSION minos is
+      # dyld's hard gate, so a wrong resource would silently break 14 (or 15).
+      - name: verify Peekaboo helper deployment targets
+        run: |
+          check_minos() {
+            local file="$1" want="$2" dump
+            dump="$(xcrun vtool -show-build "$file" 2>/dev/null || otool -l "$file")"
+            echo "$dump" | grep -q "minos $want\." ||
+              { echo "::error::$file is not built for macOS $want"; exit 1; }
+          }
+          check_minos macos/Resources/peekaboo/peekaboo 15
+          check_minos macos/Resources/peekaboo-legacy/peekaboo 14

@@ -8,11 +8,13 @@ class MacPeekabooStatus {
     this.supported = false,
     this.osVersion = '',
     this.enabled = false,
+    this.helperFlavor,
     this.helperReady = false,
     this.helperVersion,
     this.screenRecording = false,
     this.accessibility = false,
     this.eventSynthesizing = false,
+    this.eventSynthesizingSupported = true,
     this.error,
   });
 
@@ -23,11 +25,15 @@ class MacPeekabooStatus {
       supported: m['supported'] == true,
       osVersion: m['osVersion'] is String ? m['osVersion'] as String : '',
       enabled: m['enabled'] == true,
+      helperFlavor: m['helperFlavor'] is String ? m['helperFlavor'] as String : null,
       helperReady: m['helperReady'] == true,
       helperVersion: m['helperVersion'] is String ? m['helperVersion'] as String : null,
       screenRecording: p['screenRecording'] == true,
       accessibility: p['accessibility'] == true,
       eventSynthesizing: p['eventSynthesizing'] == true,
+      // Older payloads always reported the row; only the macOS 14 compatibility
+      // build says false explicitly.
+      eventSynthesizingSupported: m['eventSynthesizingSupported'] != false,
       error: m['error'] is String ? m['error'] as String : null,
     );
   }
@@ -35,14 +41,25 @@ class MacPeekabooStatus {
   final bool supported;
   final String osVersion;
   final bool enabled;
+
+  /// `modern` for the Peekaboo 4.9.8 helper (macOS 15+) or `legacy` for the
+  /// 3.0.0-beta1 compatibility build used on macOS 14.
+  final String? helperFlavor;
   final bool helperReady;
   final String? helperVersion;
   final bool screenRecording;
   final bool accessibility;
   final bool eventSynthesizing;
+
+  /// Whether this helper exposes a separate Event Synthesizing permission row.
+  final bool eventSynthesizingSupported;
   final String? error;
 
   bool get permissionsReady => screenRecording && accessibility;
+
+  /// True when Mac control runs through the macOS 14 compatibility build, which
+  /// has a smaller tool set (no `verify_state`, `set_value` or `action` tools).
+  bool get legacy => helperFlavor == 'legacy';
 }
 
 class MacPeekabooChannel {

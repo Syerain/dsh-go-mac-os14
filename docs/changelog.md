@@ -1,3 +1,26 @@
+## 未发布 · macOS 14 适配
+
+### 中文
+
+- Mac 操控适配 macOS 14：15+ 继续用 Peekaboo 4.9.8，14 用内置的 3.0.0-beta1 兼容包（最后一个声明
+  `.macOS(.v14)` 的版本）；12–13 仍显示未就绪。
+- macOS 14 兼容包只提供后台安全工具的子集：`see`、`app`、`window`、`menu`、`click`、`type`、`scroll`、
+  `hotkey`、`sleep`；没有 `set_value`、`action`、`verify_state` 和 daemon。
+- 设置页显示当前用的是哪一版 helper；macOS 14 不显示「事件合成」权限行（合成事件由辅助功能覆盖）。
+- 打包脚本同时分发两版 helper，并用 `vtool` 校验 `LC_BUILD_VERSION minos`（4.9.8 必须 15.x，
+  兼容包必须 14.x）。
+
+### English
+
+- Mac control now works on macOS 14: macOS 15+ keeps Peekaboo 4.9.8, macOS 14 uses the bundled
+  3.0.0-beta1 compatibility build (the last release declaring `.macOS(.v14)`); macOS 12–13 stay not ready.
+- The macOS 14 build exposes only the background-safe subset: `see`, `app`, `window`, `menu`, `click`,
+  `type`, `scroll`, `hotkey`, `sleep`; no `set_value`, `action`, `verify_state` or daemon.
+- Settings shows which helper build is running; macOS 14 hides the Event Synthesizing row
+  (Accessibility covers synthetic events there).
+- The packaging script ships both helpers and verifies `LC_BUILD_VERSION minos` with `vtool`
+  (4.9.8 must be 15.x, the compatibility build 14.x).
+
 ## 1.0.23 · 2026-11-13
 
 ### 中文
