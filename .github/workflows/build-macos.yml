@@ -2,6 +2,10 @@ name: build-macos
 
 on:
   workflow_dispatch:
+  # Fork-only automation: pushing this branch kicks the macOS 14 build without
+  # anyone having to open the Actions tab. Not meant for the upstream repo.
+  push:
+    branches: [macos14-support-ci]
 
 permissions:
   contents: read
